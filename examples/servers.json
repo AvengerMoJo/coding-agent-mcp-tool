@@ -1,0 +1,14 @@
+{
+  "version": "2.0",
+  "servers": [
+    {
+      "id": "git@github.com:user/my-project.git",
+      "backend_type": "opencode",
+      "title": "My Project",
+      "url": "http://127.0.0.1:4100",
+      "password": "your-opencode-password",
+      "status": "active"
+    }
+  ],
+  "default_server": "git@github.com:user/my-project.git"
+}
