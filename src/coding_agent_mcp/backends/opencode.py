@@ -2,7 +2,9 @@
 
 from __future__ import annotations
 
+import json
 import logging
+from collections.abc import AsyncIterator
 from typing import Any
 
 import httpx
@@ -129,6 +131,84 @@ class OpenCodeBackend(AgentBackend):
             return resp.json()
         except Exception as e:
             raise self._connection_error(f"get_messages({session_id})", e) from e
+
+    async def list_permissions(self, session_id: str) -> list[dict]:
+        """Return all pending permission requests for a session."""
+        try:
+            resp = await self._client.get(f"/session/{session_id}/permissions")
+            resp.raise_for_status()
+            return resp.json()
+        except Exception as e:
+            raise self._connection_error(f"list_permissions({session_id})", e) from e
+
+    async def respond_to_permission(
+        self, session_id: str, permission_id: str, response: str
+    ) -> dict:
+        """Respond to a pending permission request.
+
+        response: "once" | "always" | "reject"
+        """
+        if response not in ("once", "always", "reject"):
+            raise ValueError(f"Invalid permission response '{response}': must be once|always|reject")
+        try:
+            resp = await self._client.post(
+                f"/session/{session_id}/permissions/{permission_id}",
+                json={"response": response},
+            )
+            resp.raise_for_status()
+            return resp.json()
+        except Exception as e:
+            raise self._connection_error(
+                f"respond_to_permission({session_id}, {permission_id})", e
+            ) from e
+
+    async def subscribe_permissions(
+        self, session_id: str
+    ) -> AsyncIterator[dict]:
+        """Stream permission requests for a session from the SSE /event endpoint.
+
+        Yields permission dicts whenever OpenCode emits EventPermissionUpdated
+        for this session. Each dict has the shape:
+            {
+                "id": str,
+                "type": str,          # "tool" | "bash" | ...
+                "sessionID": str,
+                "messageID": str,
+                "title": str,
+                "metadata": dict,
+                ...
+            }
+
+        The caller is responsible for calling respond_to_permission() for each
+        yielded item. The stream runs until the connection is closed or an error
+        occurs.
+        """
+        try:
+            async with self._client.stream(
+                "GET", "/event", timeout=None
+            ) as resp:
+                resp.raise_for_status()
+                async for line in resp.aiter_lines():
+                    if not line.startswith("data:"):
+                        continue
+                    raw = line[5:].strip()
+                    if not raw:
+                        continue
+                    try:
+                        event = json.loads(raw)
+                    except json.JSONDecodeError:
+                        logger.warning(
+                            "OpenCode SSE: could not parse event line: %r", raw
+                        )
+                        continue
+                    if event.get("type") != "EventPermissionUpdated":
+                        continue
+                    props = event.get("properties") or {}
+                    if props.get("sessionID") != session_id:
+                        continue
+                    yield props
+        except Exception as e:
+            raise self._connection_error(f"subscribe_permissions({session_id})", e) from e
 
     def close(self) -> None:
         # httpx.AsyncClient.aclose() is async; do best-effort sync close
