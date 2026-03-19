@@ -108,7 +108,10 @@ class OpenCodeBackend(AgentBackend):
 
     async def send_message(self, session_id: str, content: str, **kwargs: Any) -> dict:
         try:
-            payload: dict[str, Any] = {"content": content, **kwargs}
+            payload: dict[str, Any] = {
+                "parts": [{"type": "text", "text": content}],
+                **kwargs,
+            }
             resp = await self._client.post(
                 f"/session/{session_id}/message",
                 json=payload,
