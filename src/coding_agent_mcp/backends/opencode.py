@@ -76,7 +76,7 @@ class OpenCodeBackend(AgentBackend):
 
     async def create_session(self, **kwargs: Any) -> dict:
         try:
-            resp = await self._client.post("/api/session", json=kwargs or None)
+            resp = await self._client.post("/session", json=kwargs or None)
             resp.raise_for_status()
             return resp.json()
         except Exception as e:
@@ -84,7 +84,7 @@ class OpenCodeBackend(AgentBackend):
 
     async def list_sessions(self) -> list[dict]:
         try:
-            resp = await self._client.get("/api/session")
+            resp = await self._client.get("/session")
             resp.raise_for_status()
             return resp.json()
         except Exception as e:
@@ -92,7 +92,7 @@ class OpenCodeBackend(AgentBackend):
 
     async def get_session(self, session_id: str) -> dict:
         try:
-            resp = await self._client.get(f"/api/session/{session_id}")
+            resp = await self._client.get(f"/session/{session_id}")
             resp.raise_for_status()
             return resp.json()
         except Exception as e:
@@ -100,7 +100,7 @@ class OpenCodeBackend(AgentBackend):
 
     async def delete_session(self, session_id: str) -> dict:
         try:
-            resp = await self._client.delete(f"/api/session/{session_id}")
+            resp = await self._client.delete(f"/session/{session_id}")
             resp.raise_for_status()
             return resp.json()
         except Exception as e:
@@ -110,7 +110,7 @@ class OpenCodeBackend(AgentBackend):
         try:
             payload: dict[str, Any] = {"content": content, **kwargs}
             resp = await self._client.post(
-                f"/api/session/{session_id}/message",
+                f"/session/{session_id}/message",
                 json=payload,
                 timeout=MESSAGE_TIMEOUT,
             )
@@ -121,7 +121,7 @@ class OpenCodeBackend(AgentBackend):
 
     async def get_messages(self, session_id: str) -> list[dict]:
         try:
-            resp = await self._client.get(f"/api/session/{session_id}/messages")
+            resp = await self._client.get(f"/session/{session_id}/message")
             resp.raise_for_status()
             return resp.json()
         except Exception as e:
