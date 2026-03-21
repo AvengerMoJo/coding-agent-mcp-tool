@@ -9,7 +9,9 @@ from pathlib import Path
 
 from coding_agent_mcp.config.loader import DEFAULT_CONFIG_PATH
 
-DEFAULT_LOG_DIR = Path("~/.memory/opencode-logs").expanduser()
+DEFAULT_LOG_DIR = (
+    Path(os.getenv("MEMORY_PATH", str(Path.home() / ".memory"))) / "opencode-logs"
+)
 
 logger = logging.getLogger(__name__)
 

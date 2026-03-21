@@ -4,13 +4,17 @@ from __future__ import annotations
 
 import json
 import logging
+import os
 from pathlib import Path
 
 from coding_agent_mcp.config.models import ServersConfig
 
 logger = logging.getLogger(__name__)
 
-DEFAULT_CONFIG_PATH = Path("~/.memory/opencode-mcp-tool-servers.json").expanduser()
+DEFAULT_CONFIG_PATH = (
+    Path(os.getenv("MEMORY_PATH", str(Path.home() / ".memory")))
+    / "opencode-mcp-tool-servers.json"
+)
 
 
 def load_config(path: Path | str | None = None) -> ServersConfig:
