@@ -8,6 +8,7 @@ from typing import TYPE_CHECKING
 from coding_agent_mcp.backends.base import AgentBackend
 from coding_agent_mcp.backends.claude_code import ClaudeCodeBackend
 from coding_agent_mcp.backends.opencode import OpenCodeBackend
+from coding_agent_mcp.session_store import SessionStore
 
 if TYPE_CHECKING:
     from coding_agent_mcp.config.models import ServerEntry
@@ -21,11 +22,16 @@ BACKEND_CLASSES: dict[str, type[AgentBackend]] = {
 
 
 class BackendRegistry:
-    """Manages active backend instances, keyed by server ID."""
+    """Manages active backend instances, keyed by server ID.
+
+    Also owns session and permission state via SessionStore — MoJo never
+    stores session IDs or permission handles in TaskConfig.
+    """
 
     def __init__(self) -> None:
         self._backends: dict[str, AgentBackend] = {}
         self._default_id: str | None = None
+        self._sessions = SessionStore()
 
     def reload(
         self, servers: list[ServerEntry], default_server: str | None = None
@@ -90,6 +96,59 @@ class BackendRegistry:
             result.append(info)
         return result
 
+    # ------------------------------------------------------------------ #
+    #  Session management (owned here, not in MoJo TaskConfig)            #
+    # ------------------------------------------------------------------ #
+
+    async def get_or_create_session(
+        self, role_id: str, server_id: str
+    ) -> str:
+        """Return an existing session for this role+server, or create a new one.
+
+        The session persists across MoJo tasks — a role always resumes
+        the same coding agent session for the same project.
+        """
+        existing = self._sessions.get_session_id(role_id, server_id)
+        if existing:
+            self._sessions.touch(role_id, server_id)
+            logger.info("Resuming session %s for %s::%s", existing, role_id, server_id)
+            return existing
+
+        backend = self.get(server_id)
+        session_data = await backend.create_session()
+        session_id = session_data.get("id") or session_data.get("sessionID")
+        if not session_id:
+            raise ValueError(
+                f"Backend {server_id} create_session returned no ID: {session_data}"
+            )
+        self._sessions.put_session(
+            role_id, server_id, session_id, backend_type=backend.backend_type
+        )
+        logger.info("Created session %s for %s::%s", session_id, role_id, server_id)
+        return session_id
+
+    def get_pending_permission(self, role_id: str, server_id: str) -> dict | None:
+        """Return the stored pending permission for this role+server, if any."""
+        return self._sessions.get_pending_permission(role_id, server_id)
+
+    def set_pending_permission(
+        self, role_id: str, server_id: str, perm: dict
+    ) -> None:
+        """Store a pending permission that requires user approval."""
+        self._sessions.set_pending_permission(role_id, server_id, perm)
+
+    def pop_pending_permission(self, role_id: str, server_id: str) -> dict | None:
+        """Consume and return the pending permission (clears it from the store)."""
+        return self._sessions.pop_pending_permission(role_id, server_id)
+
+    def forget_session(self, role_id: str, server_id: str) -> None:
+        """Remove a stored session (e.g. after a backend restart)."""
+        self._sessions.delete(role_id, server_id)
+
+    def list_sessions(self) -> list[dict]:
+        """List all known role::server sessions."""
+        return self._sessions.list_all()
+
     def close_all(self) -> None:
         """Close all backend clients."""
         for backend in self._backends.values():
@@ -104,4 +163,5 @@ __all__ = [
     "BACKEND_CLASSES",
     "ClaudeCodeBackend",
     "OpenCodeBackend",
+    "SessionStore",
 ]
