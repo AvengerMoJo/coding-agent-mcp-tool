@@ -13,7 +13,7 @@ logger = logging.getLogger(__name__)
 
 DEFAULT_CONFIG_PATH = (
     Path(os.getenv("MEMORY_PATH", str(Path.home() / ".memory")))
-    / "opencode-mcp-tool-servers.json"
+    / "coding-agent-mcp-tool-servers.json"
 )
 
 
