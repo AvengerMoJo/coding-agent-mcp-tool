@@ -133,62 +133,78 @@ class OpenCodeBackend(AgentBackend):
             raise self._connection_error(f"get_messages({session_id})", e) from e
 
     async def list_permissions(self, session_id: str) -> list[dict]:
-        """Return all pending permission requests for a session."""
+        """Return all pending permission requests for a session.
+
+        Correct endpoint: GET /permission (global list, filtered by sessionID).
+        """
         try:
-            resp = await self._client.get(f"/session/{session_id}/permissions")
+            resp = await self._client.get("/permission")
             resp.raise_for_status()
-            # OpenCode returns empty body (not "[]") when there are no pending permissions
             if not resp.content or not resp.content.strip():
                 return []
-            return resp.json()
+            try:
+                all_perms = resp.json()
+            except Exception:
+                return []
+            if not isinstance(all_perms, list):
+                return []
+            return [p for p in all_perms if p.get("sessionID") == session_id]
         except Exception as e:
             raise self._connection_error(f"list_permissions({session_id})", e) from e
 
     async def respond_to_permission(
-        self, session_id: str, permission_id: str, response: str
+        self, session_id: str, permission_id: str, response: str, directory: str = ""
     ) -> dict:
         """Respond to a pending permission request.
 
+        Correct endpoint: POST /permission/{id}/reply
+        Payload: {"requestID": "...", "directory": "...", "reply": "once|always|reject"}
+
         response: "once" | "always" | "reject"
+        session_id is kept for API compatibility but is not used in the request path.
         """
         if response not in ("once", "always", "reject"):
             raise ValueError(f"Invalid permission response '{response}': must be once|always|reject")
         try:
             resp = await self._client.post(
-                f"/session/{session_id}/permissions/{permission_id}",
-                json={"response": response},
+                f"/permission/{permission_id}/reply",
+                json={"requestID": permission_id, "directory": directory, "reply": response},
             )
             resp.raise_for_status()
-            return resp.json()
+            if not resp.content or not resp.content.strip():
+                return {"ok": True}
+            try:
+                return resp.json()
+            except Exception:
+                return {"ok": True}
         except Exception as e:
             raise self._connection_error(
-                f"respond_to_permission({session_id}, {permission_id})", e
+                f"respond_to_permission({permission_id})", e
             ) from e
 
     async def subscribe_permissions(
         self, session_id: str
     ) -> AsyncIterator[dict]:
-        """Stream permission requests for a session from the SSE /event endpoint.
+        """Stream permission requests for a session from the SSE /session/:id/event endpoint.
 
-        Yields permission dicts whenever OpenCode emits EventPermissionUpdated
-        for this session. Each dict has the shape:
+        Yields permission dicts whenever OpenCode emits a 'permission.asked' event
+        for this session. Each dict has the shape returned by OpenCode, e.g.:
             {
-                "id": str,
-                "type": str,          # "tool" | "bash" | ...
+                "requestID": str,       # use this as permission_id in respond_to_permission
                 "sessionID": str,
-                "messageID": str,
+                "directory": str,       # pass back in respond_to_permission
                 "title": str,
+                "type": str,            # "bash" | "edit" | ...
                 "metadata": dict,
                 ...
             }
 
-        The caller is responsible for calling respond_to_permission() for each
-        yielded item. The stream runs until the connection is closed or an error
-        occurs.
+        IMPORTANT: subscribe BEFORE calling send_message to avoid missing the event.
+        The stream runs until the connection is closed or an error occurs.
         """
         try:
             async with self._client.stream(
-                "GET", "/event", timeout=None
+                "GET", f"/session/{session_id}/event", timeout=None
             ) as resp:
                 resp.raise_for_status()
                 async for line in resp.aiter_lines():
@@ -204,12 +220,8 @@ class OpenCodeBackend(AgentBackend):
                             "OpenCode SSE: could not parse event line: %r", raw
                         )
                         continue
-                    if event.get("type") != "EventPermissionUpdated":
-                        continue
-                    props = event.get("properties") or {}
-                    if props.get("sessionID") != session_id:
-                        continue
-                    yield props
+                    if event.get("type") == "permission.asked":
+                        yield event
         except Exception as e:
             raise self._connection_error(f"subscribe_permissions({session_id})", e) from e
 
