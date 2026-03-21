@@ -6,6 +6,7 @@ import logging
 from typing import TYPE_CHECKING
 
 from coding_agent_mcp.backends.base import AgentBackend
+from coding_agent_mcp.backends.claude_code import ClaudeCodeBackend
 from coding_agent_mcp.backends.opencode import OpenCodeBackend
 
 if TYPE_CHECKING:
@@ -15,6 +16,7 @@ logger = logging.getLogger(__name__)
 
 BACKEND_CLASSES: dict[str, type[AgentBackend]] = {
     "opencode": OpenCodeBackend,
+    "claude_code": ClaudeCodeBackend,
 }
 
 
@@ -100,5 +102,6 @@ __all__ = [
     "AgentBackend",
     "BackendRegistry",
     "BACKEND_CLASSES",
+    "ClaudeCodeBackend",
     "OpenCodeBackend",
 ]

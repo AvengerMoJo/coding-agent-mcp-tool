@@ -13,9 +13,12 @@ class ServerEntry(BaseModel):
     id: str
     backend_type: str = "opencode"
     title: str = ""
-    url: str
+    url: str = ""              # required for http_rest backends (opencode); omit for stdio backends
     password: str | None = None
     status: str = "active"
+    # stdio backends (claude_code)
+    working_dir: str = ""      # working directory for subprocess-based agents
+    model: str = ""            # model override for the agent
 
 
 class ServersConfig(BaseModel):
