@@ -137,6 +137,9 @@ class OpenCodeBackend(AgentBackend):
         try:
             resp = await self._client.get(f"/session/{session_id}/permissions")
             resp.raise_for_status()
+            # OpenCode returns empty body (not "[]") when there are no pending permissions
+            if not resp.content or not resp.content.strip():
+                return []
             return resp.json()
         except Exception as e:
             raise self._connection_error(f"list_permissions({session_id})", e) from e
