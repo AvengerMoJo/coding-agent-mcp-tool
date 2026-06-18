@@ -182,26 +182,59 @@ class OpenCodeBackend(AgentBackend):
                 f"respond_to_permission({permission_id})", e
             ) from e
 
+    async def list_questions(self, session_id: str) -> list[dict]:
+        """Return pending Question.Request objects for this session (GET /question)."""
+        try:
+            resp = await self._client.get("/question")
+            resp.raise_for_status()
+            if not resp.content or not resp.content.strip():
+                return []
+            all_questions = resp.json()
+            if not isinstance(all_questions, list):
+                return []
+            return [q for q in all_questions if q.get("sessionID") == session_id]
+        except Exception as e:
+            raise self._connection_error(f"list_questions({session_id})", e) from e
+
+    async def reply_to_question(self, question_id: str, answer: str) -> bool:
+        """Reply to a pending question (POST /question/{id}/reply).
+
+        answer: free-text string or one of the question's option labels.
+        Returns True on success.
+        """
+        try:
+            resp = await self._client.post(
+                f"/question/{question_id}/reply",
+                json={"answers": [[answer]]},
+            )
+            resp.raise_for_status()
+            return True
+        except Exception as e:
+            raise self._connection_error(f"reply_to_question({question_id})", e) from e
+
+    async def reject_question(self, question_id: str) -> bool:
+        """Reject a pending question (POST /question/{id}/reject)."""
+        try:
+            resp = await self._client.post(f"/question/{question_id}/reject")
+            resp.raise_for_status()
+            return True
+        except Exception as e:
+            raise self._connection_error(f"reject_question({question_id})", e) from e
+
     async def subscribe_permissions(
         self, session_id: str
     ) -> AsyncIterator[dict]:
-        """Stream permission requests for a session from the SSE /session/:id/event endpoint.
+        """Stream permission and question events from the SSE /session/:id/event endpoint.
 
-        Yields permission dicts whenever OpenCode emits a 'permission.asked' event
-        for this session. Each dict has the shape returned by OpenCode, e.g.:
-            {
-                "requestID": str,       # use this as permission_id in respond_to_permission
-                "sessionID": str,
-                "directory": str,       # pass back in respond_to_permission
-                "title": str,
-                "type": str,            # "bash" | "edit" | ...
-                "metadata": dict,
-                ...
-            }
+        Yields dicts for both 'permission.asked' and 'question.asked' events.
+        The caller can distinguish by checking event.get("type"):
+          - "permission.asked" → handle as file/bash permission gate
+          - "question.asked"   → handle as free-form question HITL
 
-        IMPORTANT: subscribe BEFORE calling send_message to avoid missing the event.
+        IMPORTANT: subscribe BEFORE calling send_message to avoid missing events.
         The stream runs until the connection is closed or an error occurs.
         """
+        _HITL_EVENTS = {"permission.asked", "question.asked"}
         try:
             async with self._client.stream(
                 "GET", f"/session/{session_id}/event", timeout=None
@@ -220,7 +253,7 @@ class OpenCodeBackend(AgentBackend):
                             "OpenCode SSE: could not parse event line: %r", raw
                         )
                         continue
-                    if event.get("type") == "permission.asked":
+                    if event.get("type") in _HITL_EVENTS:
                         yield event
         except Exception as e:
             raise self._connection_error(f"subscribe_permissions({session_id})", e) from e
