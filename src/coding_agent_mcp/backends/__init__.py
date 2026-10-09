@@ -8,6 +8,7 @@ from typing import TYPE_CHECKING
 from coding_agent_mcp.backends.base import AgentBackend
 from coding_agent_mcp.backends.claude_code import ClaudeCodeBackend
 from coding_agent_mcp.backends.opencode import OpenCodeBackend
+from coding_agent_mcp.backends.opencode_v2 import OpenCodeV2Backend
 from coding_agent_mcp.session_store import SessionStore
 
 if TYPE_CHECKING:
@@ -17,6 +18,7 @@ logger = logging.getLogger(__name__)
 
 BACKEND_CLASSES: dict[str, type[AgentBackend]] = {
     "opencode": OpenCodeBackend,
+    "opencode_v2": OpenCodeV2Backend,
     "claude_code": ClaudeCodeBackend,
 }
 
